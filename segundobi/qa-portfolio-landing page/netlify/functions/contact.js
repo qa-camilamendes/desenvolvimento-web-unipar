@@ -1,5 +1,8 @@
-// Netlify Function responsável pelo envio de mensagens via Resend.
-// As credenciais devem ser configuradas em variáveis de ambiente.
+
+import nodemailer from 'nodemailer';
+
+// Netlify Function responsável pelo envio de mensagens via Gmail.
+// As credenciais são armazenadas nas variáveis de ambiente do Netlify.
 
 const json = (statusCode, payload) => ({
   statusCode,
@@ -38,7 +41,7 @@ export async function handler(event) {
   const invalidEmail =
     typeof email !== 'string' ||
     email.length > 254 ||
-    !/^\S+@\S+\.\S+$/.test(email);
+    !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email);
 
   const invalidMessage =
     typeof message !== 'string' ||
@@ -46,47 +49,50 @@ export async function handler(event) {
     message.length > 3000;
 
   if (invalidName || invalidEmail || invalidMessage) {
-    return json(400, { error: 'Confira os campos do formulário.' });
+    return json(400, {
+      error: 'Confira os campos do formulário.'
+    });
   }
 
   const {
-    RESEND_API_KEY,
-    CONTACT_TO_EMAIL,
-    CONTACT_FROM_EMAIL
+    GMAIL_USER,
+    GMAIL_APP_PASSWORD,
+    CONTACT_TO_EMAIL
   } = process.env;
 
-  if (!RESEND_API_KEY || !CONTACT_TO_EMAIL || !CONTACT_FROM_EMAIL) {
+  if (!GMAIL_USER || !GMAIL_APP_PASSWORD || !CONTACT_TO_EMAIL) {
     return json(503, {
       error: 'O serviço de contato ainda não está configurado.'
     });
   }
 
   try {
-    const result = await fetch('https://api.resend.com/emails', {
-      method: 'POST',
-      headers: {
-        Authorization: `Bearer ${RESEND_API_KEY}`,
-        'Content-Type': 'application/json'
-      },
-      body: JSON.stringify({
-        from: CONTACT_FROM_EMAIL,
-        to: [CONTACT_TO_EMAIL],
-        reply_to: email.trim(),
-        subject: 'Novo contato do portfólio QA',
-        text: `Nome: ${name.trim()}\nE-mail: ${email.trim()}\n\nMensagem:\n${message.trim()}`
-      })
+    const transporter = nodemailer.createTransport({
+      service: 'gmail',
+      auth: {
+        user: GMAIL_USER,
+        pass: GMAIL_APP_PASSWORD.replace(/\s/g, '')
+      }
     });
 
-    if (!result.ok) {
-      console.error('Resend returned status', result.status);
-      return json(502, {
-        error: 'Falha no serviço de e-mail. Tente novamente.'
-      });
-    }
+    await transporter.sendMail({
+      from: `"Portfólio QA - Contato" <${GMAIL_USER}>`,
+      to: CONTACT_TO_EMAIL,
+      replyTo: email.trim(),
+      subject: 'Novo contato do portfólio QA',
+      text: [
+        `Nome: ${name.trim()}`,
+        `E-mail: ${email.trim()}`,
+        '',
+        'Mensagem:',
+        message.trim()
+      ].join('\n')
+    });
 
     return json(200, { ok: true });
   } catch (error) {
-    console.error('Email request failed', error);
+    console.error('Falha no envio de e-mail:', error.message);
+
     return json(502, {
       error: 'Não foi possível enviar agora. Tente novamente.'
     });
